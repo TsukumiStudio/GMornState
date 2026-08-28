@@ -1,20 +1,29 @@
-extends "res://addons/gmorn_state/parts/gmorn_state_verify_00.gd"
+extends "res://addons/gmorn_state/parts/gmorn_state_verify_01.gd"
 
 ## 重ね・入力・道の引き方・見取り図・ドックの描き直し。
 ## 土台と入れ子の出入りは `parts/gmorn_state_verify_00.gd` が持つ。
+
+## 動くはずの件数。減ったら、途中で実行時エラーが出て検査ごと消えている。
+const CHECKS_EXPECTED := 79
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
 	for check in ["_check_nesting", "_check_life", "_check_overlay",
-			"_check_input", "_check_paths", "_check_snapshot", "_check_viewer"]:
+			"_check_input", "_check_paths", "_check_graph", "_check_graph_adoption",
+			"_check_graph_problems", "_check_snapshot", "_check_viewer"]:
 		await call(check)
 		if _failed:
 			printerr("GMornState: %s で止めた" % check)
 			quit(1)
 			return
-	print("GMornState: 確認できた")
+	if _done != CHECKS_EXPECTED:
+		printerr("NG: 検査が %d 件しか動いていない（%d 件のはず）。途中で実行時エラーが出ている"
+			% [_done, CHECKS_EXPECTED])
+		quit(1)
+		return
+	print("GMornState: 確認できた（%d件）" % _done)
 	quit(0)
 
 func _check_overlay() -> void:

@@ -13,10 +13,13 @@ const Lingering := KINDS.Lingering
 const Eater := KINDS.Eater
 
 var _failed := false
+## 動いた件数。**途中で実行時エラーが出て検査ごと消えていないか**を突き合わせる。
+var _done := 0
 
 ## `assert` は失敗しても走り続け、終了の値も 0 のまま。それでは検査台が
 ## 「通った」と嘘をつく。**自分で数え、一つでも駄目なら 1 で終える。**
 func _ok(condition: bool, message: String) -> void:
+	_done += 1
 	if condition:
 		return
 	_failed = true

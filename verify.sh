@@ -33,6 +33,12 @@ PROJECT
 # 出力はためずにそのまま流す（ためると、落ちたときに何も見えなくなる）。
 log="$work_dir/verify.log"
 "$godot_bin" --headless --path "$work_dir" --script verify.gd 2>&1 | tee "$log"
+# 実行時エラーは `_ok` を通らないので、印だけでは拾えない。
+# （`push_error` の "ERROR:" は検査がわざと出すことがあるので見ない）
+if grep -q "SCRIPT ERROR" "$log"; then
+  printf 'NG: 実行時エラーが出ている\n' >&2
+  exit 1
+fi
 if grep -q "GMornState: 確認できた" "$log"; then
   exit 0
 fi
