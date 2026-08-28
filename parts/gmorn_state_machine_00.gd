@@ -215,7 +215,9 @@ func is_in(path: String) -> bool:
 	if path.contains("/"):
 		return (current_path() + "/").begins_with(path.rstrip("/") + "/")
 	for state in _chain:
-		if String(state.name) == path:
+		## **`StringName` のまま比べる。**`String()` へ直すと、毎フレームの問い合わせが
+		## そのたびに文字列を作る。ここは一番よく通る道。
+		if state.name == path:
 			return true
 	return false
 
@@ -223,8 +225,13 @@ func is_in(path: String) -> bool:
 func is_open(path := "") -> bool:
 	if path.is_empty():
 		return not _overlays.is_empty()
+	## 名前だけの問い合わせでは道を組み立てない。`state_path()` は根まで遡って
+	## 配列を作るので、毎フレーム呼ばれるとそこが効いてくる。
+	var by_path := path.contains("/")
 	for state in _overlays:
-		if String(state.name) == path or state.state_path() == path:
+		if state.name == path:
+			return true
+		if by_path and state.state_path() == path:
 			return true
 	return false
 
