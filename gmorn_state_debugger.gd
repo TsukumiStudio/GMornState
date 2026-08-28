@@ -10,6 +10,8 @@ extends EditorDebuggerPlugin
 const PREFIX := "gmorn_state"
 
 var viewer: Control = null
+## 図を組む画面。実行中の道をそこでも光らせる。
+var editor: Control = null
 
 func _has_capture(capture: String) -> bool:
 	return capture == PREFIX
@@ -18,9 +20,14 @@ func _has_capture(capture: String) -> bool:
 func _capture(message: String, data: Array, _session_id: int) -> bool:
 	if message != PREFIX + ":sync" and message != "sync":
 		return false
-	if viewer == null or not is_instance_valid(viewer) or data.is_empty():
+	if data.is_empty():
 		return true
-	viewer.call("show_snapshot", data[0] as Dictionary)
+	if viewer == null or not is_instance_valid(viewer):
+		return true
+	var snapshot := data[0] as Dictionary
+	viewer.call("show_snapshot", snapshot)
+	if editor != null and is_instance_valid(editor):
+		editor.call("highlight", String(snapshot.get("path", "")))
 	return true
 
 ## 実行の開始と終了を受けて、ドックの見え方を切り替える。
@@ -41,3 +48,5 @@ func _on_stopped() -> void:
 func _set_running(value: bool) -> void:
 	if viewer != null and is_instance_valid(viewer):
 		viewer.call("set_running", value)
+	if not value and editor != null and is_instance_valid(editor):
+		editor.call("highlight", "")
