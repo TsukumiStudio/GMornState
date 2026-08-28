@@ -1,157 +1,7 @@
-extends Node
+extends "parts/gmorn_state_machine_00.gd"
 
-## 入れ子の状態を束ねる機械。
-##
-## 子に `GMornState` を並べ、その子にさらに `GMornState` を並べると入れ子になる。
-## 活きているのは根から葉までの一本道（`chain`）で、そこへ被せる一時的な画面
-## （経典・記録の一覧・設定など）は `open()` / `close()` の重ね（`overlay`）に置く。
-##
-## 移り変わりは待てる。`await change("play")` は、出る側の片付けと入る側の支度が
-## 終わるまで戻らない。中で `await` していない状態なら、その場で戻る。
-
-const STATE := preload("gmorn_state.gd")
-
-## 道が変わった。`from` `to` は `"day_loop/play"` の形。
-signal changed(from: String, to: String)
-## 重ねが開いた／閉じた。
-signal overlay_opened(path: String)
-signal overlay_closed(path: String)
-
-## `_input` を受け取り、活きている状態へ配るか。
-## 既定は切。取り込む側の `_input` と取り合いになるため、使うときだけ入れる。
-@export var handle_input := false
-## 毎こま `_on_tick` を配るか。
-@export var handle_tick := true
-## 移り変わりを標準出力へ出すか。追いかけるときだけ入れる。
-@export var log_changes := false
-
-var _chain: Array[Node] = []
-var _overlays: Array[Node] = []
-var _changing := false
-var _pending: Dictionary = {}
-
-func _ready() -> void:
-	set_process(handle_tick)
-	set_process_input(handle_input)
-
-# --- 組み立て ---
-
-## 状態を作って足す。`parent` は機械の根からの道。空なら機械の直下。
-## 台本を持たせたいときは、返ってきたノードへ `set_script()` する。
-func add_state(state_name: String, parent := "") -> Node:
-	var host: Node = self if parent.is_empty() else resolve(parent)
-	if host == null:
-		push_error("GMornState: 親 '%s' が無いので %s を足せない" % [parent, state_name])
-		return null
-	var node := Node.new()
-	node.set_script(STATE)
-	node.name = state_name
-	host.add_child(node)
-	return node
-
-## 道か名前からノードを引く。
-## `"day_loop/play"` のように `/` で区切れば根からの道。
-## `"play"` のような名前だけなら、木全体から一つだけ見つかることを求める。
-func resolve(path: String) -> Node:
-	if path.is_empty():
-		return null
-	if path.contains("/"):
-		var node: Node = self
-		for part in path.split("/", false):
-			var next: Node = null
-			for child in node.get_children():
-				if child.has_method("_gmorn_enter") and String(child.name) == part:
-					next = child
-					break
-			if next == null:
-				push_error("GMornState: 道 '%s' の '%s' が無い" % [path, part])
-				return null
-			node = next
-		return node
-	var found: Array[Node] = []
-	_collect(self, path, found)
-	if found.is_empty():
-		push_error("GMornState: 状態 '%s' が無い" % path)
-		return null
-	if found.size() > 1:
-		push_error("GMornState: 状態 '%s' が %d 個ある。道で指す必要がある"
-			% [path, found.size()])
-	return found[0]
-
-func has_state(path: String) -> bool:
-	if path.is_empty():
-		return false
-	if path.contains("/"):
-		var node: Node = self
-		for part in path.split("/", false):
-			var next: Node = null
-			for child in node.get_children():
-				if child.has_method("_gmorn_enter") and String(child.name) == part:
-					next = child
-					break
-			if next == null:
-				return false
-			node = next
-		return true
-	var found: Array[Node] = []
-	_collect(self, path, found)
-	return not found.is_empty()
-
-func _collect(node: Node, wanted: String, into: Array[Node]) -> void:
-	for child in node.get_children():
-		if not child.has_method("_gmorn_enter"):
-			continue
-		if String(child.name) == wanted:
-			into.append(child)
-		_collect(child, wanted, into)
-
-# --- いまどこか ---
-
-## 根から葉までの道。まだ始めていなければ空。
-func current_path() -> String:
-	var parts: Array[String] = []
-	for state in _chain:
-		parts.append(String(state.name))
-	return "/".join(parts)
-
-## いちばん奥の状態。まだ始めていなければ `null`。
-func leaf() -> Node:
-	return _chain[-1] if not _chain.is_empty() else null
-
-## いちばん奥の状態の名前。まだ始めていなければ空。
-func leaf_name() -> String:
-	var node := leaf()
-	return String(node.name) if node != null else ""
-
-## その状態の中に居るか。**親の名前でも真になる**ところが要で、
-## `is_in("day_loop")` は導入・仕事場・終業のどこに居ても真。
-## `/` を含む道を渡せば、その道で始まっているかを見る。
-func is_in(path: String) -> bool:
-	if path.is_empty():
-		return false
-	if path.contains("/"):
-		return (current_path() + "/").begins_with(path.rstrip("/") + "/")
-	for state in _chain:
-		if String(state.name) == path:
-			return true
-	return false
-
-## 開いている重ねの中に居るか。
-func is_open(path := "") -> bool:
-	if path.is_empty():
-		return not _overlays.is_empty()
-	for state in _overlays:
-		if String(state.name) == path or state.state_path() == path:
-			return true
-	return false
-
-## 開いている重ねの、いちばん上。無ければ `null`。
-func top_overlay() -> Node:
-	return _overlays[-1] if not _overlays.is_empty() else null
-
-## 移り変わりの最中か。
-func changing() -> bool:
-	return _changing
+## 移り変わりと、活きている状態への配り。
+## 組み立て・引き当て・いまどこかは `parts/gmorn_state_machine_00.gd` が持つ。
 
 # --- 移り変わり ---
 
@@ -174,11 +24,24 @@ func change(path: String, with_payload := {}, force := false) -> void:
 	_changing = false
 
 ## いまの道の上に、抜けずに重ねる。経典・記録の一覧・設定のような一時的な画面。
-func open(path: String, with_payload := {}) -> void:
+##
+## `owner` にその重ねが属する状態の名前を渡すと、**その状態から出たときに自動で閉じる**。
+## 省いたときは自動では閉じない。どの段に属するかを機械は決められないので、
+## 「場面が変わったら閉じる」を暗黙にはしない——机の手のような細かい移り変わりでも
+## 道は変わるため、勝手に閉じると演出中や会話まで巻き添えで消える。
+func open(path: String, with_payload := {}, owner := "") -> void:
 	var state := resolve(path)
 	if state == null or _overlays.has(state) or _chain.has(state):
 		return
 	_overlays.append(state)
+	if owner.is_empty():
+		_overlay_owners.erase(state)
+	else:
+		var owner_state := resolve(owner)
+		if owner_state == null:
+			push_error("GMornState: 重ね '%s' の持ち主 '%s' が無い" % [path, owner])
+		else:
+			_overlay_owners[state] = owner_state
 	if log_changes:
 		print("[GMornState] open %s" % state.state_path())
 	overlay_opened.emit(state.state_path())
@@ -199,6 +62,7 @@ func close(path := "") -> void:
 	if state == null:
 		return
 	_overlays.erase(state)
+	_overlay_owners.erase(state)
 	if log_changes:
 		print("[GMornState] close %s" % state.state_path())
 	overlay_closed.emit(state.state_path())
@@ -208,6 +72,17 @@ func close(path := "") -> void:
 func close_all() -> void:
 	while not _overlays.is_empty():
 		await close()
+
+## 出ていく状態を持ち主にしている重ねを、上から順に閉じる。
+func _close_owned_by(leaving: Array[Node]) -> void:
+	if leaving.is_empty() or _overlay_owners.is_empty():
+		return
+	for i in range(_overlays.size() - 1, -1, -1):
+		if i >= _overlays.size():
+			continue
+		var state: Node = _overlays[i]
+		if leaving.has(_overlay_owners.get(state, null)):
+			await close(state.state_path())
 
 func _apply(request: Dictionary) -> void:
 	var target := resolve(String(request["path"]))
@@ -221,9 +96,6 @@ func _apply(request: Dictionary) -> void:
 	var from := current_path()
 	var with_payload: Dictionary = request["payload"]
 
-	## 重ねは下の場面に属するもの。場面が変わる前に必ず閉じる。
-	await close_all()
-
 	var shared := 0
 	while shared < _chain.size() and shared < next.size() \
 			and _chain[shared] == next[shared]:
@@ -231,6 +103,9 @@ func _apply(request: Dictionary) -> void:
 	## 入り直しは指した状態から。上に居る親まで巻き添えにしない。
 	if bool(request["force"]):
 		shared = mini(shared, maxi(next.find(target), 0))
+	## 出ていく状態に属する重ねを、場面を捨てる前に閉じる。
+	## 残しておくと、透明なのに押せない場所ができる。
+	await _close_owned_by(_chain.slice(shared))
 	## 奥から順に出る。**出し終えるまで木を書き換えない**ので、
 	## 片付けの途中でも `current_path()` は出ている側を指す。
 	for i in range(_chain.size() - 1, shared - 1, -1):

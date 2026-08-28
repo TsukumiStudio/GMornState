@@ -126,6 +126,12 @@ func _check_nesting() -> void:
 	await machine.change("play", {}, true)
 	_ok(log == ["exit:play", "enter:play"], "force で入り直せていない: %s" % str(log))
 
+	## 移るときに渡した値は、入った状態が預かる。机の手が掴んだ物をこれで持つ。
+	await machine.change("day_intro", {"item": "紙"})
+	_ok(machine.leaf().payload.get("item", "") == "紙", "移るときに渡した値を引けない")
+	await machine.change("play")
+	_ok(machine.leaf().payload.get("item", "") == "", "前の状態の預かりが持ち越されている")
+
 	## 入るのに時間がかかっても、終わるまで `change` は戻らない。
 	var slow_log: Array = []
 	_make(machine, day, "slow", Slow, slow_log)
@@ -169,30 +175,62 @@ func _check_life() -> void:
 func _check_overlay() -> void:
 	var log: Array = []
 	var machine := _new_machine()
-	_make(machine, machine, "play", Recorder, log)
+	var play := _make(machine, machine, "play", Recorder, log)
+	_make(machine, play, "hand_idle", Recorder, log)
+	_make(machine, play, "hand_holding", Recorder, log)
 	_make(machine, machine, "title", Recorder, log)
 	_make(machine, machine, "book", Recorder, log)
 
 	await machine.start("play")
 	log.clear()
 	await machine.open("book")
-	_ok(machine.current_path() == "play",
+	_ok(machine.current_path() == "play/hand_idle",
 		"重ねが下の場面を押しのけた（%s）" % machine.current_path())
 	_ok(machine.is_open("book"), "重ねが開いていない")
 	_ok(log == ["enter:book"], "重ねの出入りが違う: %s" % str(log))
+
+	## 開いている間だけ預かる値。閉じたら消えるので、次に開いたとき前回が残らない。
+	_ok(machine.resolve("book").payload.get("mode", "") == "",
+		"預けていない値が入っている")
+	await machine.close()
+	await machine.open("book", {"mode": "load"})
+	_ok(machine.resolve("book").payload.get("mode", "") == "load",
+		"重ねへ預けた値を引けない")
 
 	log.clear()
 	await machine.close()
 	_ok(not machine.is_open(), "重ねが閉じていない")
 	_ok(log == ["exit:book"], "重ねの片付けが違う: %s" % str(log))
-
-	## 開いたまま場面を変えたら、勝手に閉じる。残すと押せない場所ができる。
 	await machine.open("book")
+	_ok(machine.resolve("book").payload.get("mode", "") == "",
+		"閉じたのに前回預けた値が残っている")
+	await machine.close()
+
+	## 持ち主を渡さない重ねは、場面が変わっても**勝手には閉じない**。
+	## 机の手のような細かい移り変わりでも道は変わるため、暗黙に閉じると巻き添えが出る。
+	await machine.open("book")
+	await machine.change("title")
+	_ok(machine.is_open("book"), "持ち主のない重ねが勝手に閉じた")
+	await machine.close()
+
+	## 持ち主を渡した重ねは、その状態から出た時点で閉じる。
+	await machine.change("play")
+	await machine.open("book", {}, "play")
 	log.clear()
 	await machine.change("title")
-	_ok(not machine.is_open(), "場面が変わっても重ねが残っている")
-	_ok(log == ["exit:book", "exit:play", "enter:title"],
+	_ok(not machine.is_open(), "持ち主が抜けても重ねが残っている")
+	_ok(log == ["exit:book", "exit:hand_idle", "exit:play", "enter:title"],
 		"重ねを閉じる前に場面を捨てている: %s" % str(log))
+
+	## **中の細かい状態が移っただけでは閉じない。**ここが要で、
+	## 机の手が「つまむ」へ移るたびに演出中や会話が消えると、目には原因が見えない。
+	await machine.change("play")
+	await machine.open("book", {}, "play")
+	await machine.change("hand_holding")
+	_ok(machine.is_open("book"), "中の状態が移っただけで重ねが閉じた")
+	await machine.change("hand_idle")
+	_ok(machine.is_open("book"), "中の状態が戻っただけで重ねが閉じた")
+	await machine.close_all()
 
 	machine.free()
 
