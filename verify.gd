@@ -1,68 +1,14 @@
-extends SceneTree
+extends "res://addons/gmorn_state/parts/gmorn_state_verify_00.gd"
 
-## 入れ子の出入りの順、await をまたいだ生死、重ね、入力の配り先を確かめる。
-##
-## ここが崩れると、場面が変わったあとに古い処理が戻ってきて、
-## 消したはずの絵をもう一度出す。目には「たまに変になる」としか映らない。
-
-const MACHINE := preload("res://addons/gmorn_state/gmorn_state_machine.gd")
-const STATE := preload("res://addons/gmorn_state/gmorn_state.gd")
-
-class Recorder extends "res://addons/gmorn_state/gmorn_state.gd":
-	var sink: Array = []
-	var tag := ""
-	func _on_enter(_payload: Dictionary) -> void:
-		sink.append("enter:" + tag)
-	func _on_exit() -> void:
-		sink.append("exit:" + tag)
-	func _on_tick(_delta: float) -> void:
-		sink.append("tick:" + tag)
-	func _on_input(_event: InputEvent) -> bool:
-		sink.append("input:" + tag)
-		return false
-
-class Slow extends "res://addons/gmorn_state/gmorn_state.gd":
-	var sink: Array = []
-	var tag := ""
-	## 入るのに一こまかかる。待っている間に道が伸びないことを見る。
-	func _on_enter(_payload: Dictionary) -> void:
-		sink.append("enter-begin:" + tag)
-		await get_tree().process_frame
-		sink.append("enter-end:" + tag)
-
-class Lingering extends "res://addons/gmorn_state/gmorn_state.gd":
-	var sink: Array = []
-	## **待たせずに**走らせる。機械は入り終えたと見なして先へ進むので、
-	## 目が覚めたときには別の場面になっている。実際の場面切り替えと同じ形。
-	func _on_enter(_payload: Dictionary) -> void:
-		_linger()
-	func _linger() -> void:
-		var alive := await sleep(0.2)
-		sink.append("woke:%s" % alive)
-
-class Eater extends "res://addons/gmorn_state/gmorn_state.gd":
-	var sink: Array = []
-	var tag := ""
-	func _on_input(_event: InputEvent) -> bool:
-		sink.append("input:" + tag)
-		return true
-
-var _failed := false
-
-## `assert` は失敗しても走り続け、終了の値も 0 のまま。それでは検査台が
-## 「通った」と嘘をつく。**自分で数え、一つでも駄目なら 1 で終える。**
-func _ok(condition: bool, message: String) -> void:
-	if condition:
-		return
-	_failed = true
-	printerr("NG: %s" % message)
+## 重ね・入力・道の引き方・見取り図・ドックの描き直し。
+## 土台と入れ子の出入りは `parts/gmorn_state_verify_00.gd` が持つ。
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
 	for check in ["_check_nesting", "_check_life", "_check_overlay",
-			"_check_input", "_check_paths"]:
+			"_check_input", "_check_paths", "_check_snapshot", "_check_viewer"]:
 		await call(check)
 		if _failed:
 			printerr("GMornState: %s で止めた" % check)
@@ -71,107 +17,6 @@ func _run() -> void:
 	print("GMornState: 確認できた")
 	quit(0)
 
-func _make(machine: Node, parent: Node, state_name: String, script: GDScript,
-		sink: Array) -> Node:
-	var node: Node = script.new()
-	node.name = state_name
-	node.sink = sink
-	if "tag" in node:
-		node.tag = state_name
-	parent.add_child(node)
-	return node
-
-func _new_machine() -> Node:
-	var machine: Node = MACHINE.new()
-	machine.name = "Machine"
-	root.add_child(machine)
-	return machine
-
-## 親へ移ると既定の子まで入り、共通の親は出入りしない。
-func _check_nesting() -> void:
-	var log: Array = []
-	var machine := _new_machine()
-	var title := _make(machine, machine, "title", Recorder, log)
-	var day := _make(machine, machine, "day_loop", Recorder, log)
-	_make(machine, day, "day_intro", Recorder, log)
-	_make(machine, day, "play", Recorder, log)
-
-	await machine.start("title")
-	_ok(machine.current_path() == "title",
-		"最初の道が '%s' になっている" % machine.current_path())
-
-	log.clear()
-	await machine.change("day_loop")
-	_ok(machine.current_path() == "day_loop/day_intro",
-		"親へ移っても既定の子まで入っていない（%s）" % machine.current_path())
-	_ok(log == ["exit:title", "enter:day_loop", "enter:day_intro"],
-		"出入りの順が違う: %s" % str(log))
-
-	## 親の名前でも「その中に居る」と言えること。ここが入れ子の値打ち。
-	_ok(machine.is_in("day_loop"), "親の名前で中に居ると言えない")
-	_ok(machine.is_in("day_intro"), "葉の名前で中に居ると言えない")
-	_ok(machine.is_in("day_loop/day_intro"), "道で中に居ると言えない")
-	_ok(not machine.is_in("title"), "出たはずの状態にまだ居る")
-
-	## 兄弟へ移るとき、共通の親は出入りしない。
-	log.clear()
-	await machine.change("play")
-	_ok(log == ["exit:day_intro", "enter:play"],
-		"共通の親まで出入りしている: %s" % str(log))
-
-	## 同じ場所への移りは何もしない。二重に入り直さない。
-	log.clear()
-	await machine.change("play")
-	_ok(log.is_empty(), "同じ状態へ移って何かしている: %s" % str(log))
-	await machine.change("play", {}, true)
-	_ok(log == ["exit:play", "enter:play"], "force で入り直せていない: %s" % str(log))
-
-	## 移るときに渡した値は、入った状態が預かる。机の手が掴んだ物をこれで持つ。
-	await machine.change("day_intro", {"item": "紙"})
-	_ok(machine.leaf().payload.get("item", "") == "紙", "移るときに渡した値を引けない")
-	await machine.change("play")
-	_ok(machine.leaf().payload.get("item", "") == "", "前の状態の預かりが持ち越されている")
-
-	## 入るのに時間がかかっても、終わるまで `change` は戻らない。
-	var slow_log: Array = []
-	_make(machine, day, "slow", Slow, slow_log)
-	await machine.change("day_loop/slow")
-	_ok(slow_log == ["enter-begin:slow", "enter-end:slow"],
-		"入り終える前に戻っている: %s" % str(slow_log))
-
-	machine.free()
-
-## await をまたいだ命。出たあとに戻ってきた処理は、自分が過去だと分かる。
-func _check_life() -> void:
-	var log: Array = []
-	var machine := _new_machine()
-	_make(machine, machine, "waiting", Lingering, log)
-	_make(machine, machine, "next", Recorder, log)
-
-	await machine.start("waiting")
-	var state: Node = machine.leaf()
-	var token: RefCounted = state.life()
-	_ok(token.valid, "入ったのに命が無効")
-
-	await machine.change("next")
-	_ok(not token.valid, "出たのに命が有効なまま。古い処理が続いてしまう")
-	## 待っていた側が起きて、自分が過去だと気付いている。
-	await create_timer(0.3).timeout
-	_ok(log.has("woke:false"),
-		"出たあとに起きた処理が、自分を活きていると思っている: %s" % str(log))
-
-	## 入り直しても、前の命は無効のまま。
-	await machine.change("waiting")
-	var second: RefCounted = machine.leaf().life()
-	_ok(second != token, "入り直しても同じ命を使い回している")
-	_ok(not token.valid, "入り直したら前の命まで有効に戻った")
-	_ok(second.valid, "入り直したのに新しい命が無効")
-
-	## 待っている処理を残したまま消すと、起きた先が消えた木を触る。
-	await create_timer(0.3).timeout
-	machine.free()
-
-## 重ねは下の場面を出さずに乗り、場面が変わるときに必ず閉じる。
 func _check_overlay() -> void:
 	var log: Array = []
 	var machine := _new_machine()
@@ -281,3 +126,93 @@ func _check_paths() -> void:
 		"既定の子まで入っていない（%s）" % machine.current_path())
 	_ok(machine.leaf_name() == "play", "葉の名前が違う（%s）" % machine.leaf_name())
 	machine.free()
+
+## 見取り図。ドックはこの辞書だけを読むので、形が崩れると何も映らなくなる。
+func _check_snapshot() -> void:
+	var log: Array = []
+	var machine := _new_machine()
+	var day := _make(machine, machine, "day_loop", Recorder, log)
+	_make(machine, day, "play", Recorder, log)
+	_make(machine, machine, "book", Recorder, log)
+	await machine.start("day_loop")
+
+	var held := Node2D.new()
+	held.name = "体温計"
+	root.add_child(held)
+	await machine.change("play", {"item": held}, true)
+	await machine.open("book", {"mode": "load"}, "day_loop")
+
+	var snapshot: Dictionary = machine.state_snapshot()
+	_ok(String(snapshot["path"]) == "day_loop/play",
+		"見取り図の道が違う（%s）" % String(snapshot["path"]))
+	var rows: Array = snapshot["rows"]
+	_ok(rows.size() == 3, "木の行数が違う（%d）" % rows.size())
+	_ok(String(rows[0]["name"]) == "day_loop" and bool(rows[0]["active"])
+			and not bool(rows[0]["leaf"]),
+		"親の行が活きた枝として出ていない: %s" % str(rows[0]))
+	_ok(String(rows[1]["name"]) == "play" and int(rows[1]["depth"]) == 1
+			and bool(rows[1]["leaf"]),
+		"いちばん奥の行に印が付いていない: %s" % str(rows[1]))
+	_ok(String(rows[2]["name"]) == "book" and bool(rows[2]["overlay"])
+			and not bool(rows[2]["active"]),
+		"重ねの行が重ねとして出ていない: %s" % str(rows[2]))
+
+	## **預かり値は絵や台本そのものを指す。**そのままでは送れないので字に直す。
+	_ok(String(snapshot["payload"].get("item", "")) == "<体温計>",
+		"預かっている物が読める字になっていない（%s）"
+			% str(snapshot["payload"].get("item", "")))
+	var overlays: Array = snapshot["overlays"]
+	_ok(overlays.size() == 1 and String(overlays[0]["path"]) == "book"
+			and String(overlays[0]["owner"]) == "day_loop"
+			and String(overlays[0]["payload"]["mode"]) == "load",
+		"重ねの行に持ち主と預かりが入っていない: %s" % str(overlays))
+
+	## 捨てられた物を指していても、送れる形のままであること。
+	held.free()
+	var after: Dictionary = machine.state_snapshot()
+	_ok(String(after["payload"].get("item", "")) == "<捨てられた>",
+		"捨てられた物を指したまま送ろうとしている（%s）"
+			% str(after["payload"].get("item", "")))
+
+	machine.free()
+
+## ドックの描き直し。見取り図を渡したら木ができ、活きた道に印が付くこと。
+func _check_viewer() -> void:
+	var viewer: Control = VIEWER.new()
+	root.add_child(viewer)
+	await process_frame
+	viewer.call("show_snapshot", {
+		"machine": "/root/Main/States",
+		"path": "day_loop/play",
+		"event": "title → day_loop/play",
+		"rows": [
+			{"name": "day_loop", "depth": 0, "active": true, "leaf": false, "overlay": false},
+			{"name": "play", "depth": 1, "active": true, "leaf": true, "overlay": false},
+			{"name": "book", "depth": 0, "active": false, "leaf": false, "overlay": true},
+		],
+		"overlays": [{"path": "book", "owner": "day_loop", "payload": {"mode": "load"}}],
+		"payload": {"item": "<体温計>"},
+	})
+	var tree := viewer.get_child(2) as Tree
+	_ok(tree != null and tree.get_root() != null, "見取り図を渡しても木ができない")
+	var sections: Array[String] = []
+	var section := tree.get_root().get_first_child()
+	while section != null:
+		sections.append(section.get_text(0))
+		section = section.get_next()
+	_ok(sections == ["状態", "重ね", "預かり"], "並びが違う: %s" % str(sections))
+
+	var states := tree.get_root().get_first_child()
+	var first := states.get_first_child()
+	_ok(first.get_text(0) == "day_loop", "木の一行目が違う（%s）" % first.get_text(0))
+	_ok(first.get_first_child() != null
+			and first.get_first_child().get_text(0) == "● play",
+		"いちばん奥の行に印が付いていない")
+
+	## 畳んだ節は、描き直しても畳んだまま。**毎回開き直すと読めない。**
+	states.collapsed = true
+	viewer.call("show_snapshot", {"path": "day_loop", "rows": [], "overlays": [],
+		"payload": {}})
+	_ok(tree.get_root().get_first_child().collapsed, "畳んだ節が描き直しで開いてしまう")
+
+	viewer.free()

@@ -24,6 +24,14 @@ signal overlay_closed(path: String)
 @export var handle_tick := true
 ## 移り変わりを標準出力へ出すか。追いかけるときだけ入れる。
 @export var log_changes := false
+## エディタから実行しているとき、見取り図を「状態」ドックへ送るか。
+## デバッガが繋がっていないとき（書き出した実行ファイル・画面なしの検査）は何もしない。
+@export var debug_broadcast := true
+
+## ドックとやり取りする合図の頭。
+const DEBUG_PREFIX := "gmorn_state"
+## 何も起きなくてもこの間隔で送り直す。**途中でドックを開いても追いつける。**
+const DEBUG_HEARTBEAT := 1.0
 
 var _chain: Array[Node] = []
 var _overlays: Array[Node] = []
@@ -32,9 +40,82 @@ var _overlay_owners: Dictionary = {}
 var _changing := false
 var _pending: Dictionary = {}
 
+var _debug_wait := 0.0
+
 func _ready() -> void:
-	set_process(handle_tick)
+	set_process(handle_tick or debug_active())
 	set_process_input(handle_input)
+	send_snapshot("start")
+
+# --- 見取り図 ---
+
+## エディタのデバッガが繋がっていて、見取り図を送る設定か。
+func debug_active() -> bool:
+	return debug_broadcast and not Engine.is_editor_hint() and EngineDebugger.is_active()
+
+## いまの状態を、そのまま送れる形で書き出す。ドックはこれだけを読む。
+func state_snapshot() -> Dictionary:
+	var rows: Array = []
+	_snapshot_rows(self, 0, rows)
+	var overlay_rows: Array = []
+	for state in _overlays:
+		var owner_state: Node = _overlay_owners.get(state, null)
+		overlay_rows.append({
+			"path": state.state_path(),
+			"owner": owner_state.state_path() if owner_state != null else "",
+			"payload": readable_payload(state.payload),
+		})
+	var leaf_state := leaf()
+	return {
+		"machine": String(get_path()) if is_inside_tree() else String(name),
+		"path": current_path(),
+		"rows": rows,
+		"overlays": overlay_rows,
+		"payload": readable_payload(leaf_state.payload) if leaf_state != null else {},
+	}
+
+func _snapshot_rows(node: Node, depth: int, into: Array) -> void:
+	var deepest := leaf()
+	for child in node.get_children():
+		if not child.has_method("_gmorn_enter"):
+			continue
+		into.append({
+			"name": String(child.name),
+			"depth": depth,
+			"active": _chain.has(child),
+			"leaf": child == deepest,
+			"overlay": _overlays.has(child),
+		})
+		_snapshot_rows(child, depth + 1, into)
+
+## 預かり値は絵や台本そのものを指していることがある。
+## **そのままでは送れない**ので、読める字へ直してから渡す。
+func readable_payload(values: Dictionary) -> Dictionary:
+	var out := {}
+	for key in values:
+		var value: Variant = values[key]
+		## **捨てられた物へ `is` を使うと、そこで落ちる。**先に型だけを見る。
+		if typeof(value) == TYPE_OBJECT:
+			if not is_instance_valid(value):
+				out[String(key)] = "<捨てられた>"
+				continue
+			var object := value as Object
+			if object is Node:
+				out[String(key)] = "<%s>" % (object as Node).name
+			else:
+				out[String(key)] = "<%s>" % object.get_class()
+		else:
+			out[String(key)] = str(value)
+	return out
+
+## 見取り図を送る。`event` は何が起きたかの一行。
+func send_snapshot(event: String) -> void:
+	if not debug_active():
+		return
+	_debug_wait = 0.0
+	var snapshot := state_snapshot()
+	snapshot["event"] = event
+	EngineDebugger.send_message(DEBUG_PREFIX + ":sync", [snapshot])
 
 # --- 組み立て ---
 

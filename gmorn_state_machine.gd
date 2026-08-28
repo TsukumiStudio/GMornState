@@ -46,6 +46,7 @@ func open(path: String, with_payload := {}, owner := "") -> void:
 		print("[GMornState] open %s" % state.state_path())
 	overlay_opened.emit(state.state_path())
 	await state._gmorn_enter(self, with_payload)
+	send_snapshot("重ね %s を開いた" % state.state_path())
 
 ## 重ねを閉じる。名前を省くといちばん上を閉じる。
 func close(path := "") -> void:
@@ -67,6 +68,7 @@ func close(path := "") -> void:
 		print("[GMornState] close %s" % state.state_path())
 	overlay_closed.emit(state.state_path())
 	await state._gmorn_exit()
+	send_snapshot("重ね %s を閉じた" % state.state_path())
 
 ## 開いている重ねを、上から順に全部閉じる。
 func close_all() -> void:
@@ -125,6 +127,7 @@ func _apply(request: Dictionary) -> void:
 	if log_changes:
 		print("[GMornState] %s -> %s" % [from if not from.is_empty() else "(なし)", to])
 	changed.emit(from, to)
+	send_snapshot("%s → %s" % [from if not from.is_empty() else "(なし)", to])
 
 ## 根からその状態まで、さらに既定の子をたどって葉までを並べる。
 func _chain_to(target: Node) -> Array[Node]:
@@ -154,6 +157,12 @@ func _chain_to(target: Node) -> Array[Node]:
 
 func _process(delta: float) -> void:
 	if _changing:
+		return
+	if debug_active():
+		_debug_wait += delta
+		if _debug_wait >= DEBUG_HEARTBEAT:
+			send_snapshot("")
+	if not handle_tick:
 		return
 	for state in _chain:
 		state._on_tick(delta)

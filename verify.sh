@@ -28,4 +28,15 @@ config/features=PackedStringArray("4.7")
 PROJECT
 
 "$godot_bin" --headless --path "$work_dir" --import >/dev/null 2>&1 || true
-"$godot_bin" --headless --path "$work_dir" --script verify.gd
+
+# 台本が読めなかったときも Godot は 0 で終える。**通った印を必ず突き合わせる。**
+out=$("$godot_bin" --headless --path "$work_dir" --script verify.gd 2>&1)
+code=$?
+printf '%s\n' "$out"
+if [ $code -ne 0 ]; then
+  exit $code
+fi
+case "$out" in
+  *"GMornState: 確認できた"*) exit 0 ;;
+  *) printf 'NG: 検査が最後まで走っていない\n' >&2; exit 1 ;;
+esac
