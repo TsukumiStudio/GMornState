@@ -21,7 +21,8 @@ func _enter_tree() -> void:
 	add_custom_type(MACHINE_TYPE, "Node", load(_path_of("gmorn_state_machine.gd")), null)
 	add_custom_type(STATE_TYPE, "Node", load(_path_of("gmorn_state.gd")), null)
 	_viewer = (load(_path_of("gmorn_state_viewer.gd")) as GDScript).new() as Control
-	add_control_to_dock(DOCK_SLOT_RIGHT_BL, _viewer)
+	## インスペクターと同じ段へ入れる。**空いた隅へ置くと、出ていても気付かれない。**
+	add_control_to_dock(DOCK_SLOT_RIGHT_UL, _viewer)
 	_debugger = (load(_path_of("gmorn_state_debugger.gd")) as GDScript).new() \
 		as EditorDebuggerPlugin
 	_debugger.set("viewer", _viewer)
