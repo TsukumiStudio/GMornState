@@ -177,11 +177,12 @@ func _check_snapshot() -> void:
 	machine.free()
 
 ## ドックの描き直し。見取り図を渡したら木ができ、活きた道に印が付くこと。
+## **同じ中身では木へ触らない**（触ると選んだ行もスクロールも飛ぶ）。
 func _check_viewer() -> void:
 	var viewer: Control = VIEWER.new()
 	root.add_child(viewer)
 	await process_frame
-	viewer.call("show_snapshot", {
+	var snapshot := {
 		"machine": "/root/Main/States",
 		"path": "day_loop/play",
 		"event": "title → day_loop/play",
@@ -192,7 +193,8 @@ func _check_viewer() -> void:
 		],
 		"overlays": [{"path": "book", "owner": "day_loop", "payload": {"mode": "load"}}],
 		"payload": {"item": "<体温計>"},
-	})
+	}
+	viewer.call("show_snapshot", snapshot)
 	var tree := viewer.get_child(2) as Tree
 	_ok(tree != null and tree.get_root() != null, "見取り図を渡しても木ができない")
 	var sections: Array[String] = []
@@ -203,13 +205,44 @@ func _check_viewer() -> void:
 	_ok(sections == ["状態", "重ね", "預かり"], "並びが違う: %s" % str(sections))
 
 	var states := tree.get_root().get_first_child()
-	var first := states.get_first_child()
-	_ok(first.get_text(0) == "day_loop", "木の一行目が違う（%s）" % first.get_text(0))
-	_ok(first.get_first_child() != null
-			and first.get_first_child().get_text(0) == "● play",
+	var day_item := states.get_first_child()
+	_ok(day_item.get_text(0) == "day_loop", "木の一行目が違う（%s）" % day_item.get_text(0))
+	var play_item := day_item.get_first_child()
+	_ok(play_item != null and play_item.get_text(0) == "● play",
 		"いちばん奥の行に印が付いていない")
 
-	## 畳んだ節は、描き直しても畳んだまま。**毎回開き直すと読めない。**
+	## 同じ中身が来ても木へ触らない。打ち直しはたいてい同じものが来る。
+	var drew: int = viewer.get("redraws")
+	viewer.call("show_snapshot", snapshot.duplicate(true))
+	_ok(int(viewer.get("redraws")) == drew, "同じ中身を渡しても木を描き直している")
+
+	## 形が同じで印だけ動いたときは、行を作り直さず色と印だけ書き換える。
+	## **選んだ行が残ることで確かめる**——作り直すと選択ごと消える
+	## （捨てた行と作った行が同じ番地に載ることがあり、同一かの比較では見分けられない）。
+	play_item.select(0)
+	var moved := snapshot.duplicate(true)
+	(moved["rows"][1] as Dictionary)["leaf"] = false
+	(moved["rows"][0] as Dictionary)["leaf"] = true
+	moved["path"] = "day_loop"
+	viewer.call("show_snapshot", moved)
+	_ok(int(viewer.get("redraws")) == drew + 1, "中身が変わったのに描き直していない")
+	var selected := tree.get_selected()
+	_ok(selected != null and selected.get_text(0) == "play",
+		"形が同じなのに行を作り直している（選んだ行が消えた）")
+	_ok(tree.get_root().get_first_child().get_first_child().get_text(0) == "● day_loop",
+		"印が付け替わっていない")
+
+	## **選んだ行を捨てても落ちないこと。**重ねと預かりの行は描き直しのたびに
+	## 捨てて作り直すので、そこを選んだまま次の合図が来る場面が普通にある。
+	var overlay_row := tree.get_root().get_first_child().get_next().get_first_child()
+	_ok(overlay_row != null, "重ねの行が出ていない")
+	overlay_row.select(0)
+	var stirred := snapshot.duplicate(true)
+	stirred["overlays"] = [{"path": "settings", "owner": "", "payload": {}}]
+	viewer.call("show_snapshot", stirred)
+	_ok(true, "選んだ重ねの行を捨てたところで落ちた")
+
+	## 畳んだ節は、形が変わって作り直しても畳んだまま。
 	states.collapsed = true
 	viewer.call("show_snapshot", {"path": "day_loop", "rows": [], "overlays": [],
 		"payload": {}})
