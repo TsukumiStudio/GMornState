@@ -35,6 +35,12 @@ func _init() -> void:
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	## **上のタブの置き場は `VBoxContainer`。**そこではアンカーが効かないので、
+	## 伸び代を渡さないと高さが最小（＝ボタンの列だけ）まで潰れ、
+	## `GraphEdit` が 0 の高さになって**図が一つも描かれない**。
+	## 窓へ直に置く撮影の道具では起きないので、見た目だけでは気付けない。
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var split := HSplitContainer.new()
 	split.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(split)
@@ -61,6 +67,8 @@ func _ready() -> void:
 
 	edit = GraphEdit.new()
 	edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	## 置き場が潰れても、図の面だけは読める高さを残す。
+	edit.custom_minimum_size = Vector2(0, 320)
 	edit.right_disconnects = true
 	edit.show_grid = true
 	left.add_child(edit)

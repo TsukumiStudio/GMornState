@@ -4,7 +4,7 @@ extends "res://addons/gmorn_state/parts/gmorn_state_verify_02.gd"
 ## 土台と入れ子の出入りは `parts/gmorn_state_verify_00.gd` が持つ。
 
 ## 動くはずの件数。減ったら、途中で実行時エラーが出て検査ごと消えている。
-const CHECKS_EXPECTED := 108
+const CHECKS_EXPECTED := 109
 
 func _initialize() -> void:
 	call_deferred("_run")

@@ -5,9 +5,14 @@ extends "gmorn_state_verify_01.gd"
 
 const EDITOR := preload("res://addons/gmorn_state/gmorn_state_editor.gd")
 
+## **エディタの主画面と同じ置き方で建てる。**そこは `VBoxContainer` で、
+## 窓へ直に置くとアンカーが効いてしまい、置き場が潰れる不具合を素通りする。
 func _new_editor(graph: Resource) -> Control:
+	var host := VBoxContainer.new()
+	host.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(host)
 	var editor: Control = EDITOR.new()
-	root.add_child(editor)
+	host.add_child(editor)
 	editor.call("set_graph", graph)
 	return editor
 
@@ -18,6 +23,14 @@ func _check_editor() -> void:
 	_ok(boxes.has("タイトル") and boxes.has("本編") and boxes.has("結果"),
 		"根の階層に出るはずの状態が出ていない: %s" % str(boxes.keys()))
 	_ok(not boxes.has("進行中"), "潜っていない階層の子まで出ている")
+
+	## **図の面が高さを持っているか。**箱を並べていても、置き場が潰れていれば
+	## 画面には何も映らない。「並べた」と「見える」は別なので、寸法で押さえる。
+	await process_frame
+	var edit: Control = editor.get("edit")
+	_ok(edit.size.y > 200.0 and edit.size.x > 200.0,
+		"図の面が潰れている（%s）。置き場が VBoxContainer のとき伸び代が要る"
+		% str(edit.size))
 
 	## 潜ると、その中だけが並ぶ。
 	editor.call("_dive", "本編")
