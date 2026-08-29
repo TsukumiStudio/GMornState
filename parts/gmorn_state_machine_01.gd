@@ -101,6 +101,10 @@ func reachable(to_name: String) -> bool:
 	if graph == null or not enforce_graph or _chain.is_empty():
 		return true
 	for state in _chain:
+		## **いま居る状態へ入り直すのは移り方ではない。**同じ場面を組み直すときに
+		## 二度書く（幕の裏で捨てて建て直す）ので、ここに線を求めると図が汚れる。
+		if String(state.name) == to_name:
+			return true
 		if linked(String(state.name), to_name):
 			return true
 	return linked("*", to_name)

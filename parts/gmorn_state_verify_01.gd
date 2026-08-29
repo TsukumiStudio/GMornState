@@ -104,6 +104,19 @@ func _check_graph() -> void:
 	_ok(machine.current_path() == "タイトル",
 		"線の無い移り方が通ってしまう（%s）" % machine.current_path())
 
+	## **いま居る状態へ入り直すのは移り方ではない。**場面を組み直すとき、
+	## 幕の裏で捨てて建て直すために同じ名前を二度書く。
+	## ここに線を求めると、図が自分への線だらけになって読めなくなる。
+	await machine.fire("はじめる")
+	var reentered := {"count": 0}
+	machine.changed.connect(func(_from: String, _to: String) -> void:
+		reentered["count"] += 1)
+	## 「本編」へ入る線は「タイトル」からしか無い。それでも**いま本編に居る**ので通る。
+	await machine.change("本編", {}, true)
+	_ok(reentered["count"] == 1 and machine.current_path() == "本編/進行中",
+		"線が無くても、いま居る状態へは入り直せるはず（%d回・%s）"
+		% [reentered["count"], machine.current_path()])
+
 	machine.free()
 
 ## 中身の要る状態は、先にノードを置いておけば図がそれを使う。
