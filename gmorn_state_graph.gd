@@ -1,9 +1,14 @@
+@tool
 extends Resource
 
 ## 状態の図。状態と線をまとめて一枚の資源に持つ。
 ##
 ## `GMornStateMachine` の `graph` へ差すと、実行時にこのとおりの入れ子が組まれ、
 ## `fire()` の合図はここに描いた線だけをたどる。
+##
+## **`@tool` を外さない。**図を組む画面はエディタの中からこの資源の関数を呼ぶ。
+## 外すとエディタでは置き換えの器しか作られず、値は読めるのに `children_of()` が
+## 無い扱いになって、**状態が一つも並ばない**（画面は空、出力にだけ error が出る）。
 
 const NODE := preload("gmorn_state_node.gd")
 const LINK := preload("gmorn_state_link.gd")
