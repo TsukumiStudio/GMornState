@@ -1,17 +1,27 @@
+@tool
 extends "parts/gmorn_state_machine_01.gd"
 
-## 移り変わりと、合図（`fire`）と、活きている状態への配り。
+## 移り変わりと、活きている状態への配り。
 ## いまどこかは `parts/gmorn_state_machine_00.gd`、
-## 図からの組み立てと線の引き当ては `parts/gmorn_state_machine_01.gd` が持つ。
+## 線の引き当ては `parts/gmorn_state_machine_01.gd` が持つ。
+
+## `_ready` で `initial_state`（無ければ最初の子）へ自分から入るか。
+@export var auto_start := true
+## 始まりの状態の名前。空なら最初の子。
+@export var initial_state := ""
 
 func _ready() -> void:
-	## 図があれば、そのとおりに子を並べてから始まりの状態へ入る。
-	build_from_graph()
 	super()
-	if graph != null and auto_start:
-		var entry := String(graph.entry_state())
-		if not entry.is_empty():
-			await start(entry)
+	if Engine.is_editor_hint() or not auto_start:
+		return
+	var entry := initial_state
+	if entry.is_empty():
+		for child in get_children():
+			if child.has_method("_gmorn_enter"):
+				entry = String(child.name)
+				break
+	if not entry.is_empty():
+		await start(entry)
 
 # --- 移り変わり ---
 
@@ -19,22 +29,12 @@ func _ready() -> void:
 func start(path: String, with_payload := {}) -> void:
 	await change(path, with_payload)
 
-## 合図を出す。**図に描いた線だけ**をたどる。
-## 奥の状態から手前へ探し、最初に見つかった線で移る。移れたら `true`。
-## どこからでも移れる線（`from` が `*`）は、いちばん最後に見る。
-func fire(trigger: String, with_payload := {}) -> bool:
-	if graph == null or trigger.is_empty():
-		return false
-	for i in range(_chain.size() - 1, -1, -1):
-		var link := match_link(String(_chain[i].name), trigger)
-		if link != null:
-			await change(String(link.to), with_payload)
-			return true
-	var any_link := match_link("*", trigger)
-	if any_link != null:
-		await change(String(any_link.to), with_payload)
-		return true
-	return false
+## 線をたどる。振る舞いの `go()` はここへ来る。
+func go(link: Resource, with_payload := {}) -> void:
+	if link == null or link.empty():
+		push_error("GMornState: 繋がっていない線をたどろうとした")
+		return
+	await change(String(link.to), with_payload)
 
 ## 移る。`path` が親なら、その中の既定の子まで一気に入る。
 ## いまと同じ道になるときは何もしない（`force` を立てると入り直す）。
@@ -117,7 +117,7 @@ func _apply(request: Dictionary) -> void:
 	var target := resolve(String(request["path"]))
 	if target == null:
 		return
-	## **図に線の無い移り方は通さない。**描いていない道を通れるなら、
+	## **描いていない移り方は通さない。**線の無い道を通れるなら、
 	## 図は絵でしかなくなる（実態とずれても誰も気付かない）。
 	if not reachable(String(target.name)):
 		push_error("GMornState: 図に %s → %s の線が無い"
@@ -198,18 +198,18 @@ func _process(delta: float) -> void:
 	if not handle_tick:
 		return
 	for state in _chain:
-		state._on_tick(delta)
+		state._gmorn_tick(delta)
 	for state in _overlays:
-		state._on_tick(delta)
+		state._gmorn_tick(delta)
 
 func _input(event: InputEvent) -> void:
 	if _changing:
 		return
 	for i in range(_overlays.size() - 1, -1, -1):
-		if _overlays[i]._on_input(event):
+		if _overlays[i]._gmorn_input(event):
 			get_viewport().set_input_as_handled()
 			return
 	for i in range(_chain.size() - 1, -1, -1):
-		if _chain[i]._on_input(event):
+		if _chain[i]._gmorn_input(event):
 			get_viewport().set_input_as_handled()
 			return

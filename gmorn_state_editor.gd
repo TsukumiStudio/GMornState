@@ -1,10 +1,10 @@
 @tool
 extends "parts/gmorn_state_editor_01.gd"
 
-## 状態の図を組む画面。足す・繋ぐ・消す・潜る・保存。
+## 状態の図を組む画面。繋ぐ・切る・潜る・足す・改名。
 ##
-## 図（`.tres`）だけを書き換え、書き換えたら必ず組み直す。
-## 画面に覚えを残さないので、**図と見た目がずれることがない。**
+## **書き換えるのはシーンの木だけ。**画面に覚えを残さないので、
+## 図と実物がずれることがない。保存は普通のシーン保存（Ctrl+S）。
 
 func _wire_graph_edit() -> void:
 	edit.connection_request.connect(_on_connect)
@@ -12,228 +12,195 @@ func _wire_graph_edit() -> void:
 	edit.delete_nodes_request.connect(_on_delete)
 	edit.end_node_move.connect(_on_moved)
 	edit.node_selected.connect(_on_selected)
-	edit.node_deselected.connect(func(_node: Node) -> void: picked = ""; _build_side())
+	edit.node_deselected.connect(func(_node: Node) -> void:
+		picked = null
+		_build_side())
 
-# --- 足す・繋ぐ・消す ---
+# --- 繋ぐ・切る ---
 
-func _add_state_pressed() -> void:
-	if graph == null:
+## 出口の番号から、その線を書いた欄を引き当てて行き先を入れる。
+func _link_at(from_node: String, port: int) -> Resource:
+	var rows: Array = outs.get(from_node, [])
+	if port < 0 or port >= rows.size():
+		return null
+	return rows[port]["link"] as Resource
+
+func _on_connect(from_node: StringName, from_port: int, to_node: StringName,
+		_to_port: int) -> void:
+	var link := _link_at(String(from_node), from_port)
+	if link == null:
 		return
-	var entry: Resource = NODE_SCRIPT.new()
-	entry.state_name = _free_name("状態")
-	entry.parent = at
-	entry.graph_position = Vector2(edit.scroll_offset + Vector2(120, 120)) / edit.zoom
-	var states: Array[Resource] = graph.states.duplicate()
-	states.append(entry)
-	graph.states = states
-	picked = String(entry.state_name)
+	link.to = String(to_node)
 	_touch()
+	refresh()
+
+func _on_disconnect(from_node: StringName, from_port: int, _to_node: StringName,
+		_to_port: int) -> void:
+	var link := _link_at(String(from_node), from_port)
+	if link == null:
+		return
+	link.to = ""
+	_touch()
+	refresh()
+
+# --- 足す・消す ---
+
+## 状態を足す。**シーンドックで足すのと同じこと**で、置いた先も同じ。
+func _add_state_pressed() -> void:
+	if machine == null:
+		return
+	var node := Node.new()
+	node.set_script(STATE_SCRIPT)
+	node.name = _free_name("状態")
+	node.graph_position = Vector2(edit.scroll_offset + Vector2(120, 120)) / edit.zoom
+	host().add_child(node)
+	_own(node)
+	picked = node
+	_touch()
+	refresh()
+
+## 選んでいる状態へ振る舞いを一枚足す。中身は台本を貼って書く。
+func _add_behaviour_pressed() -> void:
+	if picked == null:
+		note.text = "先に状態を選ぶ（箱を押す）"
+		return
+	var node := Node.new()
+	node.set_script(BEHAVIOUR_SCRIPT)
+	node.name = "振る舞い"
+	picked.add_child(node)
+	_own(node)
+	_touch()
+	refresh()
+	## 足した先で台本を書けるように、インスペクターをそこへ向ける。
+	if Engine.is_editor_hint():
+		EditorInterface.get_selection().clear()
+		EditorInterface.get_selection().add_node(node)
+
+## 開いているシーンの持ち物にする。**これを忘れると保存されない。**
+func _own(node: Node) -> void:
+	if not Engine.is_editor_hint():
+		return
+	var scene_root := EditorInterface.get_edited_scene_root()
+	if scene_root != null:
+		node.owner = scene_root
 
 ## 同じ名前を作らない。図の綻びは、作った時点で起こさせない。
 func _free_name(base: String) -> String:
 	var index := 1
-	while graph.node_of("%s%d" % [base, index]) != null:
+	while state_named("%s%d" % [base, index]) != null:
 		index += 1
 	return "%s%d" % [base, index]
 
-func _on_connect(from_node: StringName, _from: int, to_node: StringName, _to: int) -> void:
-	if graph == null or String(from_node) == String(to_node):
-		return
-	var link: Resource = LINK_SCRIPT.new()
-	link.from = String(from_node)
-	link.to = String(to_node)
-	var links: Array[Resource] = graph.links.duplicate()
-	links.append(link)
-	graph.links = links
-	_touch()
-
-func _on_disconnect(from_node: StringName, _from: int, to_node: StringName,
-		_to: int) -> void:
-	_drop_links(func(link: Resource) -> bool:
-		return String(link.from) == String(from_node) \
-			and String(link.to) == String(to_node))
-
 func _on_delete(names: Array) -> void:
-	if graph == null:
+	if machine == null:
 		return
-	var doomed: Dictionary = {}
 	for state_name in names:
-		doomed[String(state_name)] = true
-	## 消した状態にぶら下がる子と線も一緒に落とす。**孤児を残さない。**
-	for state_name in doomed.keys():
-		_mark_descendants(String(state_name), doomed)
-	var states: Array[Resource] = []
-	for entry in graph.states:
-		if not doomed.has(String(entry.state_name)):
-			states.append(entry)
-	graph.states = states
-	_drop_links(func(link: Resource) -> bool:
-		return doomed.has(String(link.from)) or doomed.has(String(link.to)))
-
-func _mark_descendants(parent: String, doomed: Dictionary) -> void:
-	for entry in graph.children_of(parent):
-		var child := String(entry.state_name)
-		if doomed.has(child):
+		var state := state_named(String(state_name))
+		if state == null:
 			continue
-		doomed[child] = true
-		_mark_descendants(child, doomed)
-
-func _drop_links(is_doomed: Callable) -> void:
-	if graph == null:
-		return
-	var links: Array[Resource] = []
-	for link in graph.links:
-		if not is_doomed.call(link):
-			links.append(link)
-	graph.links = links
+		## 消した状態を指していた線は、繋いでいない状態へ戻す。**指し先の無い線を残さない。**
+		for row in machine.all_links():
+			var link: Resource = row["link"]
+			if String(link.to) == String(state_name):
+				link.to = ""
+		state.get_parent().remove_child(state)
+		state.queue_free()
+	picked = null
 	_touch()
+	refresh()
 
 func _on_moved() -> void:
-	if graph == null:
-		return
 	for key in boxes:
-		var entry: Resource = graph.node_of(String(key))
-		if entry != null:
-			entry.graph_position = (boxes[key] as GraphNode).position_offset
-	_touch(false)
+		var state := state_named(String(key))
+		if state != null:
+			state.graph_position = (boxes[key] as GraphNode).position_offset
+	_touch()
 
 func _on_selected(node: Node) -> void:
-	picked = String(node.name)
+	picked = state_named(String(node.name))
 	_build_side()
 
 # --- 脇の欄 ---
 
 func _build_side() -> void:
 	_clear(side)
-	if graph == null:
+	if machine == null:
+		side.add_child(_label("シーンドックで GMornStateMachine を選ぶと、ここに出る"))
 		return
 	side.add_child(_label("始まりの状態"))
-	side.add_child(_line(String(graph.entry), "_set_entry"))
+	side.add_child(_line(String(machine.initial_state), "_set_entry"))
 	side.add_child(HSeparator.new())
+	if picked == null:
+		side.add_child(_label("箱を押すと、その状態の中身が出る"))
+		return
+	side.add_child(_label("状態: %s" % picked.name))
+	side.add_child(_row("名前", _line(String(picked.name), "_rename")))
+	side.add_child(_row("既定の子", _line(String(picked.initial_state), "_set_initial")))
+	side.add_child(HSeparator.new())
+	side.add_child(_label("線（この状態から出る）"))
+	var rows: Array = outs.get(String(picked.name), [])
+	if rows.is_empty():
+		side.add_child(_label("振る舞いに @export var 次へ: Resource を書くと増える"))
+		return
+	for row in rows:
+		_add_link_row(row)
 
-	var entry: Resource = graph.node_of(picked)
-	if entry != null:
-		side.add_child(_label("状態: %s" % picked))
-		side.add_child(_row("名前", _line(String(entry.state_name), "_rename")))
-		side.add_child(_row("既定の子", _line(String(entry.initial_child), "_set_initial")))
-		side.add_child(_row("台本", _line(String(entry.script_path), "_set_script")))
-		side.add_child(HSeparator.new())
-
-	side.add_child(_label("線（この階層）"))
-	link_rows = VBoxContainer.new()
-	side.add_child(link_rows)
-	for link in graph.links:
-		if not boxes.has(String(link.from)) and String(link.from) != "*":
-			continue
-		if not boxes.has(String(link.to)):
-			continue
-		_add_link_row(link)
-
-func _add_link_row(link: Resource) -> void:
+func _add_link_row(row: Dictionary) -> void:
+	var link: Resource = row["link"]
 	var box := VBoxContainer.new()
-	var head := HBoxContainer.new()
-	var title := _label("%s → %s" % [link.from, link.to])
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	head.add_child(_button("消す", "_drop_link", link))
-	box.add_child(head)
-	box.add_child(_row("合図", _line(String(link.trigger), "_set_link_trigger", link)))
-	box.add_child(_row("条件", _line(String(link.condition), "_set_link_condition", link)))
-	box.add_child(_row("優先", _line(str(link.priority), "_set_link_priority", link)))
+	box.add_child(_label("%s ／ %s" % [row["behaviour"].name, row["label"]]))
+	box.add_child(_row("行き先", _line(String(link.to), "_set_link_to", link)))
+	box.add_child(_row("呼び名", _line(String(link.label), "_set_link_label", link)))
 	box.add_child(HSeparator.new())
-	link_rows.add_child(box)
+	side.add_child(box)
 
-func _drop_link(target: Resource) -> void:
-	_drop_links(func(link: Resource) -> bool: return link == target)
+func _set_link_to(value: String, link: Resource) -> void:
+	link.to = value
+	_touch()
+	refresh()
 
-func _set_link_trigger(value: String, link: Resource) -> void:
-	link.trigger = value
-	_touch(false)
-
-func _set_link_condition(value: String, link: Resource) -> void:
-	link.condition = value
-	_touch(false)
-
-func _set_link_priority(value: String, link: Resource) -> void:
-	link.priority = int(value)
-	_touch(false)
+func _set_link_label(value: String, link: Resource) -> void:
+	link.label = value
+	_touch()
+	refresh()
 
 func _set_entry(value: String) -> void:
-	graph.entry = value
+	machine.initial_state = value
 	_touch()
 
 func _set_initial(value: String) -> void:
-	var entry: Resource = graph.node_of(picked)
-	if entry != null:
-		entry.initial_child = value
+	if picked != null:
+		picked.initial_state = value
 		_touch()
 
-func _set_script(value: String) -> void:
-	var entry: Resource = graph.node_of(picked)
-	if entry != null:
-		entry.script_path = value
-		_touch(false)
-
-## 名前を変えたら、親と線と既定の子の指し先も**まとめて付け替える**。
+## 名前を変えたら、**その名前を指している線もまとめて付け替える**。
 ## 片方だけ変わると、図は綺麗なのに実行時だけ何も起きない、が起きる。
 func _rename(value: String) -> void:
-	var entry: Resource = graph.node_of(picked)
-	if entry == null or value.is_empty() or value == picked:
+	if picked == null or value.is_empty() or value == String(picked.name):
 		return
-	if graph.node_of(value) != null:
+	if state_named(value) != null:
 		note.text = "その名前はもう使われている: %s" % value
 		return
-	var was := picked
-	for other in graph.states:
-		if String(other.parent) == was:
-			other.parent = value
-		if String(other.initial_child) == was:
-			other.initial_child = value
-	for link in graph.links:
-		if String(link.from) == was:
-			link.from = value
+	var was := String(picked.name)
+	for row in machine.all_links():
+		var link: Resource = row["link"]
 		if String(link.to) == was:
 			link.to = value
-	if String(graph.entry) == was:
-		graph.entry = value
-	entry.state_name = value
-	if at == was:
-		at = value
-	picked = value
+	for state in [machine] + _all_states():
+		if String(state.initial_state) == was:
+			state.initial_state = value
+	picked.name = value
 	_touch()
+	refresh()
 
-## 新しい図を作って開く。**置き場が決まるまでは保存できない**ので、
-## 既定の置き場へそのまま書き出しておく。
-func _new_graph_pressed() -> void:
-	var made: Resource = GRAPH_SCRIPT.new()
-	var path := "res://state_graph.tres"
-	var index := 1
-	while ResourceLoader.exists(path):
-		index += 1
-		path = "res://state_graph%d.tres" % index
-	var code := ResourceSaver.save(made, path)
-	if code != OK:
-		note.text = "作れなかった（%d）" % code
-		return
-	set_graph(load(path))
-	note.text = "作った: %s" % path
+func _all_states() -> Array[Node]:
+	var found: Array[Node] = []
+	_walk_states(machine, found)
+	return found
 
-# --- 保存 ---
-
-## 図を書き換えたことを控えて、必要なら組み直す。
-func _touch(rebuild := true) -> void:
-	if graph == null:
-		return
-	graph.emit_changed()
-	if rebuild:
-		refresh()
-	else:
-		_show_problems()
-
-func _save_pressed() -> void:
-	if graph == null or String(graph.resource_path).is_empty():
-		note.text = "保存先が無い（FileSystem で .tres として作ってから開く）"
-		return
-	var code := ResourceSaver.save(graph, String(graph.resource_path))
-	note.text = "保存した: %s" % graph.resource_path if code == OK \
-		else "保存できなかった（%d）" % code
+func _walk_states(node: Node, into: Array[Node]) -> void:
+	for child in node.get_children():
+		if not child.has_method("_gmorn_enter"):
+			continue
+		into.append(child)
+		_walk_states(child, into)

@@ -1,3 +1,4 @@
+@tool
 extends Node
 
 ## 入れ子の状態を束ねる機械。

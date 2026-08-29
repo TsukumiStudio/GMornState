@@ -4,17 +4,18 @@ extends "res://addons/gmorn_state/parts/gmorn_state_verify_02.gd"
 ## 土台と入れ子の出入りは `parts/gmorn_state_verify_00.gd` が持つ。
 
 ## 動くはずの件数。減ったら、途中で実行時エラーが出て検査ごと消えている。
-const CHECKS_EXPECTED := 117
+const CHECKS_EXPECTED := 109
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
 	for check in ["_check_tool_scripts", "_check_nesting", "_check_life", "_check_overlay",
-			"_check_input", "_check_paths", "_check_graph", "_check_graph_adoption",
-			"_check_graph_problems", "_check_editor", "_check_editor_delete",
+			"_check_input", "_check_paths",
+			"_check_behaviour", "_check_behaviour_input", "_check_links",
+			"_check_loose_link", "_check_problems", "_check_enforce",
+			"_check_editor", "_check_editor_ports", "_check_editor_delete",
 			"_check_editor_rename", "_check_editor_move_and_highlight",
-			"_check_editor_open_menu",
 			"_check_snapshot", "_check_viewer"]:
 		await call(check)
 		if _failed:
@@ -29,14 +30,17 @@ func _run() -> void:
 	print("GMornState: 確認できた（%d件）" % _done)
 	quit(0)
 
-## エディタの中から関数を呼ばれる台本は、**必ず `@tool`**。
+## エディタの中で読まれる台本は、**必ず `@tool`**。図を組む画面はエディタの中で
+## 状態と振る舞いの関数を呼ぶ。
 ##
 ## 付け忘れると、エディタは置き換えの器しか作らない。値は読めるのに関数が
 ## 無い扱いになるので、**図を開いても状態が一つも並ばない**——しかも画面には
 ## 何も出ず、出力に error が一行出るだけなので、目でも動かしても気付けない。
 const TOOL_SCRIPTS := [
-	"gmorn_state_graph.gd", "gmorn_state_node.gd", "gmorn_state_link.gd",
+	"gmorn_state.gd", "gmorn_state_machine.gd", "gmorn_state_behaviour.gd",
+	"gmorn_state_link.gd",
 	"gmorn_state_editor.gd", "gmorn_state_viewer.gd", "plugin.gd",
+	"parts/gmorn_state_machine_00.gd",
 	"parts/gmorn_state_editor_00.gd", "parts/gmorn_state_editor_01.gd",
 ]
 

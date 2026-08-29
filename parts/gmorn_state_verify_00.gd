@@ -6,11 +6,16 @@ extends SceneTree
 const MACHINE := preload("res://addons/gmorn_state/gmorn_state_machine.gd")
 const STATE := preload("res://addons/gmorn_state/gmorn_state.gd")
 const VIEWER := preload("res://addons/gmorn_state/gmorn_state_viewer.gd")
+const BEHAVIOUR := preload("res://addons/gmorn_state/gmorn_state_behaviour.gd")
+const LINK := preload("res://addons/gmorn_state/gmorn_state_link.gd")
 const KINDS := preload("gmorn_state_verify_kinds.gd")
 const Recorder := KINDS.Recorder
 const Slow := KINDS.Slow
 const Lingering := KINDS.Lingering
 const Eater := KINDS.Eater
+const Wire := KINDS.Wire
+const Fork := KINDS.Fork
+const Biter := KINDS.Biter
 
 var _failed := false
 ## 動いた件数。**途中で実行時エラーが出て検査ごと消えていないか**を突き合わせる。
@@ -35,11 +40,32 @@ func _make(machine: Node, parent: Node, state_name: String, script: GDScript,
 	parent.add_child(node)
 	return node
 
+## 検査用の機械。**線の守りは切っておく**——入れ子や重ねを見る検査は
+## 配線の話ではないので、そこへ線を書かせると読めなくなる。
+## 守り自体は `_check_enforce` が専門に見る。
 func _new_machine() -> Node:
 	var machine: Node = MACHINE.new()
 	machine.name = "Machine"
+	machine.auto_start = false
+	machine.enforce_links = false
 	root.add_child(machine)
 	return machine
+
+## 状態へ振る舞いを一枚ぶら下げる。`to` を渡すとその行き先の線も差す。
+func _wire(state: Node, script: GDScript, behaviour_name: String,
+		sink: Array, to := "") -> Node:
+	var node: Node = script.new()
+	node.name = behaviour_name
+	if "sink" in node:
+		node.sink = sink
+	if "tag" in node:
+		node.tag = behaviour_name
+	if not to.is_empty() and "次へ" in node:
+		var link: Resource = LINK.new()
+		link.to = to
+		node.次へ = link
+	state.add_child(node)
+	return node
 
 ## 親へ移ると既定の子まで入り、共通の親は出入りしない。
 
