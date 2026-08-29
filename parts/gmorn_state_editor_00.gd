@@ -26,6 +26,9 @@ var edit: GraphEdit = null
 var side: VBoxContainer = null
 var link_rows: VBoxContainer = null
 var note: Label = null
+var open_menu: MenuButton = null
+## 「図を開く」に並べた道。押された番号から引く。
+var found_graphs: Array[String] = []
 
 func _init() -> void:
 	name = "状態図"
@@ -45,6 +48,14 @@ func _ready() -> void:
 	crumbs = HBoxContainer.new()
 	crumbs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(crumbs)
+	## **タブの中から図を開ける。**FileSystem で探させない。
+	open_menu = MenuButton.new()
+	open_menu.text = "図を開く"
+	open_menu.flat = false
+	open_menu.get_popup().id_pressed.connect(_open_picked)
+	open_menu.about_to_popup.connect(_fill_open_menu)
+	bar.add_child(open_menu)
+	bar.add_child(_button("新しい図", "_new_graph_pressed"))
 	bar.add_child(_button("状態を足す", "_add_state_pressed"))
 	bar.add_child(_button("保存", "_save_pressed"))
 
@@ -119,6 +130,50 @@ func _clear(host: Node) -> void:
 	for child in host.get_children():
 		host.remove_child(child)
 		child.queue_free()
+
+## プロジェクトの中から状態の図を探す。
+## **中身を読み込まずに頭だけ見る。**全部 `load` すると開くたびに待たされる。
+func find_graphs(from := "res://") -> Array[String]:
+	var found: Array[String] = []
+	_scan(from, found)
+	found.sort()
+	return found
+
+func _scan(at: String, found: Array[String]) -> void:
+	var dir := DirAccess.open(at)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		if entry.begins_with("."):
+			entry = dir.get_next()
+			continue
+		var path := at.path_join(entry)
+		if dir.current_is_dir():
+			_scan(path, found)
+		elif entry.ends_with(".tres"):
+			var head := FileAccess.get_file_as_string(path).substr(0, 2048)
+			if head.contains("gmorn_state_graph.gd"):
+				found.append(path)
+		entry = dir.get_next()
+	dir.list_dir_end()
+
+func _fill_open_menu() -> void:
+	var popup := open_menu.get_popup()
+	popup.clear()
+	found_graphs = find_graphs()
+	if found_graphs.is_empty():
+		popup.add_item("（図が一つも無い。「新しい図」で作る）")
+		popup.set_item_disabled(0, true)
+		return
+	for index in range(found_graphs.size()):
+		popup.add_item(found_graphs[index], index)
+
+func _open_picked(index: int) -> void:
+	if index < 0 or index >= found_graphs.size():
+		return
+	set_graph(load(found_graphs[index]))
 
 ## 図を差し替える。エディタが `.tres` を選んだときに呼ばれる。
 func set_graph(value: Resource) -> void:

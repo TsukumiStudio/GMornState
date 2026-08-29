@@ -202,6 +202,22 @@ func _rename(value: String) -> void:
 	picked = value
 	_touch()
 
+## 新しい図を作って開く。**置き場が決まるまでは保存できない**ので、
+## 既定の置き場へそのまま書き出しておく。
+func _new_graph_pressed() -> void:
+	var made: Resource = GRAPH_SCRIPT.new()
+	var path := "res://state_graph.tres"
+	var index := 1
+	while ResourceLoader.exists(path):
+		index += 1
+		path = "res://state_graph%d.tres" % index
+	var code := ResourceSaver.save(made, path)
+	if code != OK:
+		note.text = "作れなかった（%d）" % code
+		return
+	set_graph(load(path))
+	note.text = "作った: %s" % path
+
 # --- 保存 ---
 
 ## 図を書き換えたことを控えて、必要なら組み直す。

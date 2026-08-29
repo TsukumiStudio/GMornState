@@ -108,3 +108,25 @@ func _check_editor_move_and_highlight() -> void:
 	_ok((boxes["本編"] as GraphNode).self_modulate == Color.WHITE,
 		"止めても光ったまま")
 	editor.free()
+
+## タブの中から図を開ける口。**FileSystem で探させない**ための道。
+func _check_editor_open_menu() -> void:
+	var editor := _new_editor(null)
+	var found: Array = editor.call("find_graphs", "res://addons/gmorn_state")
+	_ok(found.is_empty(), "図でない .tres まで拾っている: %s" % str(found))
+
+	## 一枚置いて、拾えることを見る。
+	var graph := _sample_graph()
+	var path := "res://addons/gmorn_state/_probe_graph.tres"
+	_ok(ResourceSaver.save(graph, path) == OK, "図を書き出せない")
+	found = editor.call("find_graphs", "res://addons/gmorn_state")
+	_ok(found == [path], "置いた図を拾えない: %s" % str(found))
+
+	editor.call("_fill_open_menu")
+	editor.call("_open_picked", 0)
+	_ok(editor.get("graph") != null, "選んだ図が開かない")
+	_ok((editor.get("boxes") as Dictionary).has("タイトル"),
+		"開いた図の状態が並んでいない")
+
+	DirAccess.remove_absolute(path)
+	editor.free()
