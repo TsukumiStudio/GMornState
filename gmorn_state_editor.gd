@@ -87,7 +87,7 @@ func _own(node: Node) -> void:
 ## 同じ名前を作らない。図の綻びは、作った時点で起こさせない。
 func _free_name(base: String) -> String:
 	var index := 1
-	while state_named("%s%d" % [base, index]) != null:
+	while machine.has_state("%s%d" % [base, index]):
 		index += 1
 	return "%s%d" % [base, index]
 
@@ -178,7 +178,7 @@ func _set_initial(value: String) -> void:
 func _rename(value: String) -> void:
 	if picked == null or value.is_empty() or value == String(picked.name):
 		return
-	if state_named(value) != null:
+	if machine.has_state(value):
 		note.text = "その名前はもう使われている: %s" % value
 		return
 	var was := String(picked.name)
