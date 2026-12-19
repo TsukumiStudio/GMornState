@@ -10,6 +10,20 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	var pages := preload("res://addons/gmorn_state/gmorn_page_flow.gd").new()
+	var visits := []
+	var visit := func(id: int) -> void: visits.append(id)
+	var leave := func() -> void: await process_frame
+	pages.open(&"a", visit.bind(1))
+	pages.change(&"b", leave, visit.bind(2))
+	assert(not pages.accepts(&"a"))
+	pages.open(&"a", visit.bind(3))
+	await process_frame
+	assert(visits == [1, 3] and pages.accepts(&"a"))
+	await pages.change(&"b", leave, visit.bind(4))
+	assert(visits == [1, 3, 4] and pages.accepts(&"b"))
+	pages.cancel()
+	assert(not pages.accepts(&"b"))
 	for check in ["_check_tool_scripts", "_check_nesting", "_check_life", "_check_overlay",
 			"_check_input", "_check_paths",
 			"_check_behaviour", "_check_behaviour_input", "_check_links",

@@ -254,6 +254,10 @@ day_loop/play/desk_holding
 
 出入りの順、`await` をまたいだ生死、重ね、入力の配り先を画面なしで回す。一つでも駄目なら 1 で終わる。
 
+### 既存の画面をそのまま切り替える
+
+階層のない画面では `gmorn_page_flow.gd` を使える。`open(name, enter)` で開始し、通知元を `accepts(source)` で確かめて `change(name, leave, enter)` を呼ぶ。leave の完了後に entering を通知して enter を呼ぶ。待ちの途中で `cancel()` または別の `open()` を呼ぶと古い処理は次の画面へ進まない。破棄時は cancel を呼ぶ。
+
 ## ライセンス
 
 UNLICENSE（パブリックドメイン）。
